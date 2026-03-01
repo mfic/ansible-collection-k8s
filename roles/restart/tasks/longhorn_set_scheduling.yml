@@ -1,0 +1,17 @@
+---
+# tasks/longhorn_set_scheduling.yml
+# Patches the Longhorn node object for the current Ansible host.
+#
+# Expected variables (passed via include_tasks vars:):
+#   _longhorn_allow_scheduling  bool — whether Longhorn may place new replicas here
+#   _longhorn_eviction_requested bool — whether Longhorn should move existing replicas away
+
+- name: Longhorn — set node scheduling/eviction flags
+  ansible.builtin.command: >
+    kubectl --kubeconfig {{ k8s_restart_kubeconfig }}
+    patch node.longhorn.io {{ _k8s_node_name }}
+    -n {{ k8s_restart_longhorn_namespace }}
+    --type merge
+    -p '{"spec":{"allowScheduling":{{ _longhorn_allow_scheduling | lower }},"evictionRequested":{{ _longhorn_eviction_requested | lower }}}}'
+  delegate_to: "{{ k8s_restart_kubectl_host }}"
+  changed_when: true

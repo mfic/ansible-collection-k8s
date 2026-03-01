@@ -1,0 +1,29 @@
+---
+# tasks/drain_node.yml
+# Gracefully removes workloads from the current node before rebooting.
+# If Longhorn is enabled, replicas are evicted from the node first so
+# volumes remain available throughout the reboot.
+
+- name: Drain — disable Longhorn scheduling and request replica eviction
+  ansible.builtin.include_tasks: longhorn_set_scheduling.yml
+  vars:
+    _longhorn_allow_scheduling: false
+    _longhorn_eviction_requested: true
+  when: _longhorn_node_exists | bool
+
+- name: Drain — wait for Longhorn to evacuate replicas off this node
+  ansible.builtin.include_tasks: longhorn_wait_healthy.yml
+  when: _longhorn_node_exists | bool
+
+- name: Drain — cordon and evict pods
+  ansible.builtin.command: >
+    kubectl --kubeconfig {{ k8s_restart_kubeconfig }}
+    drain {{ _k8s_node_name }}
+    --ignore-daemonsets
+    --delete-emptydir-data
+    --grace-period={{ k8s_restart_drain_grace_period }}
+    --timeout={{ k8s_restart_drain_timeout }}s
+    --force
+    --disable-eviction
+  delegate_to: "{{ k8s_restart_kubectl_host }}"
+  changed_when: true

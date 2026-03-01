@@ -1,0 +1,17 @@
+---
+# tasks/main.yml — role entry point
+#
+# Rolling OS reboot order (per play):
+#   1. preflight checks (run_once per play)
+#   2. discover Kubernetes node name by InternalIP
+#   3. drain node (Longhorn-aware)
+#   4. reboot + wait for connection + API readiness (CP only)
+#   5. uncordon + wait Ready + Longhorn restore
+#   6. verify cluster health
+#
+# Expected play setup:
+#   serial: 1
+#   Worker nodes first (separate play), then control-plane nodes.
+
+- name: Run node lifecycle with retry support
+  ansible.builtin.include_tasks: node_lifecycle.yml

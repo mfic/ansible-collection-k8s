@@ -1,0 +1,56 @@
+---
+# tasks/upgrade_kubeadm.yml
+# 1. Installs the target kubeadm package.
+# 2. On the FIRST control-plane node:
+#      - kubeadm upgrade plan  (validates cluster readiness, shows upgrade path)
+#      - kubeadm upgrade apply (upgrades cluster-wide control-plane components)
+# 3. On all other nodes (additional CP + workers):
+#      - kubeadm upgrade node  (updates local node config only)
+#
+# Static pods (apiserver, controller-manager, scheduler, etcd) are restarted
+# here. The actual kubelet upgrade happens later after drain.
+
+- name: kubeadm — unhold package
+  ansible.builtin.dpkg_selections:
+    name: kubeadm
+    selection: install
+
+- name: kubeadm — install target version
+  ansible.builtin.apt:
+    name: "kubeadm={{ k8s_apt_package_version }}"
+    state: present
+    update_cache: true
+
+- name: kubeadm — hold package at target version
+  ansible.builtin.dpkg_selections:
+    name: kubeadm
+    selection: hold
+
+- name: kubeadm — verify installed version
+  ansible.builtin.command: kubeadm version -o short
+  register: _kubeadm_version
+  changed_when: false
+  failed_when: k8s_target_version not in _kubeadm_version.stdout
+
+- name: kubeadm — verify upgrade plan (first control-plane node only)
+  ansible.builtin.command: kubeadm upgrade plan v{{ k8s_target_version }}
+  when:
+    - inventory_hostname in groups[k8s_control_plane_group]
+    - inventory_hostname == groups[k8s_control_plane_group][0]
+  changed_when: false
+
+- name: kubeadm — run upgrade apply (first control-plane node only)
+  ansible.builtin.command: kubeadm upgrade apply v{{ k8s_target_version }} --yes
+  when:
+    - inventory_hostname in groups[k8s_control_plane_group]
+    - inventory_hostname == groups[k8s_control_plane_group][0]
+  register: _kubeadm_apply
+  changed_when: _kubeadm_apply.rc == 0
+
+- name: kubeadm — run upgrade node (additional control-plane and worker nodes)
+  ansible.builtin.command: kubeadm upgrade node
+  when: >
+    not (inventory_hostname in groups[k8s_control_plane_group]
+         and inventory_hostname == groups[k8s_control_plane_group][0])
+  register: _kubeadm_node
+  changed_when: _kubeadm_node.rc == 0

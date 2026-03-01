@@ -1,0 +1,46 @@
+---
+# tasks/discover_node_name.yml
+# Resolves the actual Kubernetes node name for the current Ansible host.
+#
+# The inventory hostname (e.g. "k8sm1") may not match what kubeadm registered
+# (e.g. "k8sm1.questnet"). We look up the node by its InternalIP so that all
+# subsequent kubectl node operations (drain, uncordon, longhorn patch, verify)
+# use the correct name.
+#
+# Result is stored in: _k8s_node_name
+
+- name: Discover k8s node name by InternalIP
+  ansible.builtin.shell: |
+    kubectl --kubeconfig {{ k8s_restart_kubeconfig }} \
+      get nodes -o wide --no-headers \
+    | awk '$6 == "{{ ansible_host }}" {print $1}'
+  register: _k8s_node_name_result
+  delegate_to: "{{ k8s_restart_kubectl_host }}"
+  changed_when: false
+  failed_when: _k8s_node_name_result.stdout | trim | length == 0
+
+- name: Set k8s node name fact
+  ansible.builtin.set_fact:
+    _k8s_node_name: "{{ _k8s_node_name_result.stdout | trim }}"
+
+- name: Default _longhorn_node_exists to false
+  ansible.builtin.set_fact:
+    _longhorn_node_exists: false
+
+- name: Check if Longhorn node object exists for this node
+  ansible.builtin.command: >
+    kubectl --kubeconfig {{ k8s_restart_kubeconfig }}
+    get node.longhorn.io {{ _k8s_node_name }}
+    -n {{ k8s_restart_longhorn_namespace }}
+  register: _longhorn_node_check
+  delegate_to: "{{ k8s_restart_kubectl_host }}"
+  changed_when: false
+  failed_when: false
+  when: k8s_restart_longhorn_enabled | bool
+
+- name: Set _longhorn_node_exists to true
+  ansible.builtin.set_fact:
+    _longhorn_node_exists: true
+  when:
+    - k8s_restart_longhorn_enabled | bool
+    - _longhorn_node_check.rc == 0

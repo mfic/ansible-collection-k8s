@@ -1,0 +1,110 @@
+---
+# tasks/node_lifecycle.yml
+# Wraps the full upgrade lifecycle in block/rescue so the operator can
+# retry a failed node instead of aborting the entire rolling run.
+#
+# Shared tasks (preflight, discover, drain, uncordon, verify) are
+# included from mfic.k8s.restart with k8s_update_* variables mapped
+# to the k8s_restart_* equivalents.
+
+- block:
+    - name: Validate required variables
+      ansible.builtin.assert:
+        that:
+          - k8s_target_version | length > 0
+        fail_msg: "k8s_target_version must be set (e.g. '1.33.1')"
+
+    - name: Preflight — verify cluster health before touching this node
+      ansible.builtin.include_role:
+        name: mfic.k8s.restart
+        tasks_from: preflight.yml
+      vars:
+        k8s_restart_kubeconfig: "{{ k8s_update_kubeconfig }}"
+        k8s_restart_kubectl_host: "{{ k8s_update_kubectl_host }}"
+        k8s_restart_longhorn_enabled: "{{ k8s_update_longhorn_enabled }}"
+        k8s_restart_longhorn_namespace: "{{ k8s_update_longhorn_namespace }}"
+        k8s_restart_longhorn_poll_retries: "{{ k8s_update_longhorn_poll_retries }}"
+        k8s_restart_longhorn_poll_delay: "{{ k8s_update_longhorn_poll_delay }}"
+
+    - name: Discover Kubernetes node name for this host
+      ansible.builtin.include_role:
+        name: mfic.k8s.restart
+        tasks_from: discover_node_name.yml
+      vars:
+        k8s_restart_kubeconfig: "{{ k8s_update_kubeconfig }}"
+        k8s_restart_kubectl_host: "{{ k8s_update_kubectl_host }}"
+        k8s_restart_longhorn_enabled: "{{ k8s_update_longhorn_enabled }}"
+        k8s_restart_longhorn_namespace: "{{ k8s_update_longhorn_namespace }}"
+
+    - name: Configure apt repository for target version
+      ansible.builtin.include_tasks: configure_apt_repo.yml
+
+    - name: Upgrade kubeadm and run cluster/node upgrade
+      ansible.builtin.include_tasks: upgrade_kubeadm.yml
+
+    - name: Drain this node (Longhorn-aware)
+      ansible.builtin.include_role:
+        name: mfic.k8s.restart
+        tasks_from: drain_node.yml
+      vars:
+        k8s_restart_kubeconfig: "{{ k8s_update_kubeconfig }}"
+        k8s_restart_kubectl_host: "{{ k8s_update_kubectl_host }}"
+        k8s_restart_drain_timeout: "{{ k8s_update_drain_timeout }}"
+        k8s_restart_drain_grace_period: "{{ k8s_update_drain_grace_period }}"
+        k8s_restart_longhorn_enabled: "{{ k8s_update_longhorn_enabled }}"
+        k8s_restart_longhorn_namespace: "{{ k8s_update_longhorn_namespace }}"
+        k8s_restart_longhorn_poll_retries: "{{ k8s_update_longhorn_poll_retries }}"
+        k8s_restart_longhorn_poll_delay: "{{ k8s_update_longhorn_poll_delay }}"
+
+    - name: System (OS) upgrade and reboot if needed
+      ansible.builtin.include_tasks: system_upgrade.yml
+      when: k8s_update_system_upgrade | bool
+
+    - name: Upgrade kubelet and kubectl
+      ansible.builtin.include_tasks: upgrade_kubelet.yml
+
+    - name: Uncordon and restore node
+      ansible.builtin.include_role:
+        name: mfic.k8s.restart
+        tasks_from: uncordon_node.yml
+      vars:
+        k8s_restart_kubeconfig: "{{ k8s_update_kubeconfig }}"
+        k8s_restart_kubectl_host: "{{ k8s_update_kubectl_host }}"
+        k8s_restart_node_ready_timeout: "{{ k8s_update_node_ready_timeout }}"
+        k8s_restart_node_ready_delay: "{{ k8s_update_node_ready_delay }}"
+        k8s_restart_longhorn_enabled: "{{ k8s_update_longhorn_enabled }}"
+        k8s_restart_longhorn_namespace: "{{ k8s_update_longhorn_namespace }}"
+        k8s_restart_longhorn_poll_retries: "{{ k8s_update_longhorn_poll_retries }}"
+        k8s_restart_longhorn_poll_delay: "{{ k8s_update_longhorn_poll_delay }}"
+
+    - name: Verify cluster health after upgrade
+      ansible.builtin.include_role:
+        name: mfic.k8s.restart
+        tasks_from: verify_cluster.yml
+      vars:
+        k8s_restart_kubeconfig: "{{ k8s_update_kubeconfig }}"
+        k8s_restart_kubectl_host: "{{ k8s_update_kubectl_host }}"
+        k8s_restart_node_ready_timeout: "{{ k8s_update_node_ready_timeout }}"
+        k8s_restart_node_ready_delay: "{{ k8s_update_node_ready_delay }}"
+
+    - name: Verify — confirm node kubelet version matches target
+      ansible.builtin.command: >
+        kubectl --kubeconfig {{ k8s_update_kubeconfig }}
+        get node {{ _k8s_node_name }}
+        -o jsonpath='{.status.nodeInfo.kubeletVersion}'
+      register: _verify_kubelet_version
+      delegate_to: "{{ k8s_update_kubectl_host }}"
+      changed_when: false
+      failed_when: k8s_target_version not in _verify_kubelet_version.stdout
+
+  rescue:
+    - name: "Node {{ inventory_hostname }} — processing failed"
+      ansible.builtin.debug:
+        msg: "An error occurred while processing {{ inventory_hostname }}. Review the error above."
+
+    - name: "Node {{ inventory_hostname }} — prompt operator"
+      ansible.builtin.pause:
+        prompt: "Press ENTER to retry this node or Ctrl+C then A to abort the playbook"
+
+    - name: "Node {{ inventory_hostname }} — retrying"
+      ansible.builtin.include_tasks: node_lifecycle.yml

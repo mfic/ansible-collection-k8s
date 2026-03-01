@@ -1,0 +1,38 @@
+---
+# tasks/configure_apt_repo.yml
+# Ensures the pkgs.k8s.io apt repository for the TARGET minor version is present
+# on the current node. Runs directly on the node (not delegated).
+
+- name: Apt repo — install required packages
+  ansible.builtin.apt:
+    name:
+      - apt-transport-https
+      - ca-certificates
+      - curl
+      - gnupg
+    state: present
+    update_cache: true
+
+- name: Apt repo — create keyrings directory
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+- name: Apt repo — download signing key for target minor version
+  ansible.builtin.get_url:
+    url: "https://pkgs.k8s.io/core:/stable:/v{{ k8s_minor_version }}/deb/Release.key"
+    dest: "/etc/apt/keyrings/kubernetes-{{ k8s_minor_version }}.asc"
+    mode: "0644"
+    force: true
+
+- name: Apt repo — write repository source file for target minor version
+  ansible.builtin.copy:
+    dest: "/etc/apt/sources.list.d/kubernetes-{{ k8s_minor_version }}.list"
+    # Must be a single line — a newline inside the deb entry breaks apt silently
+    content: "deb [signed-by=/etc/apt/keyrings/kubernetes-{{ k8s_minor_version }}.asc] https://pkgs.k8s.io/core:/stable:/v{{ k8s_minor_version }}/deb/ /\n"
+    mode: "0644"
+
+- name: Apt repo — refresh package cache
+  ansible.builtin.apt:
+    update_cache: true

@@ -1,0 +1,11 @@
+---
+namespace: mfic
+name: k8s
+version: 1.0.0
+readme: README.md
+authors:
+  - mfic
+description: Rolling maintenance roles for kubeadm Kubernetes clusters (restart and update with Longhorn awareness)
+license:
+  - MIT
+repository: https://github.com/mfic/ansible-collection-k8s

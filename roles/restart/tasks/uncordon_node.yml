@@ -1,0 +1,34 @@
+---
+# tasks/uncordon_node.yml
+# Makes the node schedulable again and waits until it is fully Ready,
+# then re-enables Longhorn replica scheduling and waits for volume health.
+
+- name: Uncordon — make node schedulable
+  ansible.builtin.command: >
+    kubectl --kubeconfig {{ k8s_restart_kubeconfig }}
+    uncordon {{ _k8s_node_name }}
+  delegate_to: "{{ k8s_restart_kubectl_host }}"
+  changed_when: true
+
+- name: Uncordon — wait for node to report Ready
+  ansible.builtin.command: >
+    kubectl --kubeconfig {{ k8s_restart_kubeconfig }}
+    get node {{ _k8s_node_name }}
+    -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}'
+  register: _node_ready
+  delegate_to: "{{ k8s_restart_kubectl_host }}"
+  changed_when: false
+  until: _node_ready.stdout == "True"
+  retries: "{{ (k8s_restart_node_ready_timeout / k8s_restart_node_ready_delay) | int }}"
+  delay: "{{ k8s_restart_node_ready_delay }}"
+
+- name: Uncordon — re-enable Longhorn scheduling on this node
+  ansible.builtin.include_tasks: longhorn_set_scheduling.yml
+  vars:
+    _longhorn_allow_scheduling: true
+    _longhorn_eviction_requested: false
+  when: _longhorn_node_exists | bool
+
+- name: Uncordon — wait for Longhorn volumes to become healthy
+  ansible.builtin.include_tasks: longhorn_wait_healthy.yml
+  when: _longhorn_node_exists | bool

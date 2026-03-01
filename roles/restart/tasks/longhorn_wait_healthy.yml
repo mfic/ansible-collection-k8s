@@ -1,0 +1,22 @@
+---
+# tasks/longhorn_wait_healthy.yml
+# Polls until all ATTACHED Longhorn volumes report robustness "healthy".
+#
+# Detached volumes have robustness "unknown" by design — checking them would
+# cause a false failure on any cluster with unused PVCs. Only attached volumes
+# (actively serving a pod) need to be healthy before we proceed.
+
+- name: Longhorn — poll until all attached volumes are healthy
+  ansible.builtin.shell: |
+    kubectl --kubeconfig {{ k8s_restart_kubeconfig }} \
+      get volumes.longhorn.io \
+      -n {{ k8s_restart_longhorn_namespace }} \
+      -o custom-columns='STATE:.status.state,ROBUSTNESS:.status.robustness' \
+      --no-headers \
+    | awk '$1 == "attached" && $2 != "healthy" { print $0 }'
+  register: _longhorn_unhealthy
+  delegate_to: "{{ k8s_restart_kubectl_host }}"
+  changed_when: false
+  until: _longhorn_unhealthy.stdout | trim | length == 0
+  retries: "{{ k8s_restart_longhorn_poll_retries }}"
+  delay: "{{ k8s_restart_longhorn_poll_delay }}"

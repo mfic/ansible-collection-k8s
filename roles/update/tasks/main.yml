@@ -1,0 +1,23 @@
+---
+# tasks/main.yml — role entry point
+#
+# Official kubeadm upgrade order (per docs):
+#   1. preflight checks
+#   2. configure apt repo for target minor version
+#   3. upgrade kubeadm package + run upgrade apply/node  <- static pods restart here
+#   4. drain node                                         <- only needed for kubelet
+#   5. system (OS) upgrade + reboot if needed
+#   6. upgrade kubelet + kubectl packages + restart
+#   7. uncordon + wait Ready + Longhorn restore
+#   8. verify
+#
+# Expected play setup:
+#   serial: 1
+#   Control-plane nodes first (separate play), then workers.
+#
+# Shared tasks (preflight, discover, drain, uncordon, verify) are
+# included from mfic.k8s.restart with k8s_update_* variables mapped to
+# the k8s_restart_* equivalents.
+
+- name: Run node lifecycle with retry support
+  ansible.builtin.include_tasks: node_lifecycle.yml

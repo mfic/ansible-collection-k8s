@@ -1,0 +1,80 @@
+---
+# defaults/main.yml — mfic.k8s-restart
+# Rolling OS reboot of all nodes in a kubeadm-managed Kubernetes cluster,
+# one node at a time, keeping the cluster operational throughout.
+
+# ---------------------------------------------------------------------------
+# Node group names (must match your inventory)
+# ---------------------------------------------------------------------------
+
+k8s_control_plane_group: "k8s_control_plane"
+
+k8s_workers_group: "k8s_workers"
+
+# ---------------------------------------------------------------------------
+# kubectl / API access
+# ---------------------------------------------------------------------------
+
+# Host from which all kubectl commands are delegated.
+k8s_restart_kubectl_host: "{{ groups[k8s_control_plane_group][0] }}"
+
+# Path to kubeconfig on the kubectl host.
+k8s_restart_kubeconfig: "/etc/kubernetes/admin.conf"
+
+# ---------------------------------------------------------------------------
+# Drain behaviour
+# ---------------------------------------------------------------------------
+
+# Seconds before kubectl drain gives up waiting for pod eviction.
+k8s_restart_drain_timeout: 300
+
+# Grace period passed to kubectl drain.
+k8s_restart_drain_grace_period: 120
+
+# Seconds to wait for a node to report Ready after reboot.
+k8s_restart_node_ready_timeout: 600
+
+# Interval (seconds) between node-Ready polls.
+k8s_restart_node_ready_delay: 15
+
+# ---------------------------------------------------------------------------
+# Reboot behaviour
+# ---------------------------------------------------------------------------
+
+# Seconds to wait before initiating reboot (give drain time to settle).
+k8s_restart_pre_reboot_delay: 5
+
+# Seconds to wait after reboot before starting checks.
+k8s_restart_post_reboot_delay: 30
+
+# Maximum seconds to wait for the machine to reboot and become reachable.
+k8s_restart_reboot_timeout: 600
+
+# Message sent to logged-in users before reboot.
+k8s_restart_reboot_msg: "Ansible k8s-restart: rebooting node for cluster maintenance"
+
+# ---------------------------------------------------------------------------
+# API server readiness (control-plane nodes only)
+# ---------------------------------------------------------------------------
+
+# Number of attempts to check API server readiness after CP node reboot.
+k8s_restart_api_ready_retries: 30
+
+# Seconds between API readiness polls.
+k8s_restart_api_ready_delay: 10
+
+# ---------------------------------------------------------------------------
+# Longhorn integration
+# ---------------------------------------------------------------------------
+
+# Set to false to skip all Longhorn-specific steps.
+k8s_restart_longhorn_enabled: true
+
+# Namespace where Longhorn is deployed.
+k8s_restart_longhorn_namespace: "longhorn-system"
+
+# Seconds between Longhorn volume-health polls.
+k8s_restart_longhorn_poll_delay: 15
+
+# Maximum polling attempts (total wait = retries * delay).
+k8s_restart_longhorn_poll_retries: 80

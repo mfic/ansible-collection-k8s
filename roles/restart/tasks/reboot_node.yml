@@ -1,0 +1,39 @@
+---
+# tasks/reboot_node.yml
+# Performs a full OS reboot and waits for the node to come back online.
+# For control-plane nodes, additionally waits for the API server to
+# become ready (static pods need to start after the reboot).
+#
+# This task runs directly on the target node (not delegated). The reboot
+# module handles the SSH disconnect natively: it sends the reboot command,
+# waits for the connection to drop, then reconnects and validates the
+# system is up via test_command.
+
+- name: Reboot — perform OS reboot
+  ansible.builtin.reboot:
+    msg: "{{ k8s_restart_reboot_msg }}"
+    pre_reboot_delay: "{{ k8s_restart_pre_reboot_delay }}"
+    post_reboot_delay: "{{ k8s_restart_post_reboot_delay }}"
+    reboot_timeout: "{{ k8s_restart_reboot_timeout }}"
+    test_command: uptime
+
+- name: Reboot — wait for kubelet to be active
+  ansible.builtin.systemd:
+    name: kubelet
+    state: started
+  register: _kubelet_status
+  until: _kubelet_status is not failed
+  retries: 12
+  delay: 10
+
+- name: Reboot — wait for API server to be ready (control-plane only)
+  ansible.builtin.command: >
+    kubectl --kubeconfig {{ k8s_restart_kubeconfig }}
+    get --raw /readyz
+  delegate_to: "{{ k8s_restart_kubectl_host }}"
+  changed_when: false
+  register: _api_ready
+  until: _api_ready.rc == 0
+  retries: "{{ k8s_restart_api_ready_retries }}"
+  delay: "{{ k8s_restart_api_ready_delay }}"
+  when: inventory_hostname in groups[k8s_control_plane_group]

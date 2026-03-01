@@ -1,0 +1,29 @@
+---
+# tasks/verify_cluster.yml
+# Runs after each node reboot. Checks that all nodes are Ready and that
+# core system pods are not stuck.
+
+- name: Verify — wait for all nodes to be Ready
+  ansible.builtin.shell: |
+    kubectl --kubeconfig {{ k8s_restart_kubeconfig }} \
+      get nodes --no-headers \
+    | awk '$2 != "Ready" {print $1}'
+  register: _verify_not_ready
+  delegate_to: "{{ k8s_restart_kubectl_host }}"
+  changed_when: false
+  until: _verify_not_ready.stdout | trim | length == 0
+  retries: "{{ (k8s_restart_node_ready_timeout / k8s_restart_node_ready_delay) | int }}"
+  delay: "{{ k8s_restart_node_ready_delay }}"
+
+- name: Verify — wait for system pods to be Running
+  ansible.builtin.command: >
+    kubectl --kubeconfig {{ k8s_restart_kubeconfig }}
+    get pods -n kube-system
+    --field-selector=status.phase!=Running,status.phase!=Succeeded
+    -o jsonpath='{.items[*].metadata.name}'
+  register: _verify_bad_pods
+  delegate_to: "{{ k8s_restart_kubectl_host }}"
+  changed_when: false
+  until: _verify_bad_pods.stdout | trim | length == 0
+  retries: "{{ (k8s_restart_node_ready_timeout / k8s_restart_node_ready_delay) | int }}"
+  delay: "{{ k8s_restart_node_ready_delay }}"

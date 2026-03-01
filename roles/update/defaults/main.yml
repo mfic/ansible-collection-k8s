@@ -1,0 +1,91 @@
+---
+# defaults file for mfic.k8s-update
+# Upgrades a kubeadm-managed Kubernetes cluster one minor version at a time,
+# keeping the cluster operational throughout (drain/upgrade/uncordon per node).
+
+# ---------------------------------------------------------------------------
+# Version pinning
+# ---------------------------------------------------------------------------
+
+# Target Kubernetes version WITHOUT the leading "v", e.g. "1.33.1"
+# Only one minor-version bump per run — kubeadm enforces this.
+k8s_target_version: ""  # REQUIRED — role fails if left empty
+
+# The apt package version suffix appended to k8s_target_version.
+# Default matches the pkgs.k8s.io packaging convention (1.33.1-1.1).
+# Override if your mirror uses a different scheme.
+k8s_apt_version_suffix: "-1.1"
+
+# Full apt package version, e.g. "1.33.1-1.1"
+k8s_apt_package_version: "{{ k8s_target_version }}{{ k8s_apt_version_suffix }}"
+
+# Minor version component extracted for the pkgs.k8s.io repo path (e.g. "1.33")
+# Derived automatically; override only if needed.
+k8s_minor_version: "{{ k8s_target_version | regex_replace('^(\\d+\\.\\d+).*', '\\1') }}"
+
+# ---------------------------------------------------------------------------
+# Node group names (must match your inventory)
+# ---------------------------------------------------------------------------
+
+# Group containing all control-plane nodes
+k8s_control_plane_group: "k8s_control_plane"
+
+# Group containing all worker nodes
+k8s_workers_group: "k8s_workers"
+
+# ---------------------------------------------------------------------------
+# kubectl / API access
+# ---------------------------------------------------------------------------
+
+# Host from which kubectl / kubeadm drain/uncordon commands are delegated.
+# Defaults to the first control-plane node.
+k8s_update_kubectl_host: "{{ groups[k8s_control_plane_group][0] }}"
+
+# Path to kubeconfig on the kubectl host
+k8s_update_kubeconfig: "/etc/kubernetes/admin.conf"
+
+# ---------------------------------------------------------------------------
+# Drain behaviour
+# ---------------------------------------------------------------------------
+
+# Seconds before kubectl drain gives up waiting for pod eviction
+k8s_update_drain_timeout: 300
+
+# Grace period passed to kubectl drain (--pod-eviction-timeout equivalent)
+k8s_update_drain_grace_period: 120
+
+# Seconds to wait for a node to report Ready after kubelet restarts
+k8s_update_node_ready_timeout: 600
+
+# Interval (seconds) between node-Ready polls
+k8s_update_node_ready_delay: 15
+
+# ---------------------------------------------------------------------------
+# System (OS) upgrade
+# ---------------------------------------------------------------------------
+
+# Run a full apt dist-upgrade while the node is drained.
+# Has no effect on held Kubernetes packages (kubeadm, kubelet, kubectl).
+k8s_update_system_upgrade: true
+
+# Automatically reboot the node after system upgrade if required
+# (e.g. kernel update). Uses mfic.k8s-restart for the reboot procedure
+# (kubelet readiness + API server check). Reboot timeouts are controlled
+# by the k8s-restart role defaults.
+k8s_update_system_reboot: true
+
+# ---------------------------------------------------------------------------
+# Longhorn integration
+# ---------------------------------------------------------------------------
+
+# Set to false to skip all Longhorn-specific steps
+k8s_update_longhorn_enabled: true
+
+# Namespace where Longhorn is deployed
+k8s_update_longhorn_namespace: "longhorn-system"
+
+# Seconds between Longhorn volume-health polls
+k8s_update_longhorn_poll_delay: 15
+
+# Maximum polling attempts (total wait = retries * delay)
+k8s_update_longhorn_poll_retries: 80

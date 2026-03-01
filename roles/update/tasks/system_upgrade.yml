@@ -1,0 +1,33 @@
+---
+# tasks/system_upgrade.yml
+# Runs a full apt dist-upgrade while the node is drained and reboots
+# if required (e.g. kernel update). Held Kubernetes packages are not
+# touched by dist-upgrade because dpkg hold is already in place for
+# kubeadm at this point (kubelet/kubectl are upgraded in the next step).
+
+- name: System upgrade — update apt cache
+  ansible.builtin.apt:
+    update_cache: true
+
+- name: System upgrade — dist-upgrade all packages
+  ansible.builtin.apt:
+    upgrade: dist
+    autoclean: true
+    autoremove: true
+  register: _system_upgrade
+
+- name: System upgrade — check if reboot is required
+  ansible.builtin.stat:
+    path: /var/run/reboot-required
+  register: _reboot_required
+
+- name: System upgrade — reboot node (via mfic.k8s.restart)
+  ansible.builtin.include_role:
+    name: mfic.k8s.restart
+    tasks_from: reboot_node.yml
+  vars:
+    k8s_restart_kubeconfig: "{{ k8s_update_kubeconfig }}"
+    k8s_restart_kubectl_host: "{{ k8s_update_kubectl_host }}"
+  when:
+    - k8s_update_system_reboot | bool
+    - _reboot_required.stat.exists

@@ -1,0 +1,39 @@
+---
+# tasks/preflight.yml
+# Runs from the kubectl_host (delegated). Aborts the play if the cluster is
+# not in a healthy state before we touch the current node.
+
+- name: Preflight — get node list
+  ansible.builtin.command: >
+    kubectl --kubeconfig {{ k8s_restart_kubeconfig }}
+    get nodes -o jsonpath='{.items[*].metadata.name}'
+  register: _k8s_nodes
+  delegate_to: "{{ k8s_restart_kubectl_host }}"
+  changed_when: false
+  run_once: true
+
+- name: Preflight — check all nodes are Ready
+  ansible.builtin.shell: |
+    kubectl --kubeconfig {{ k8s_restart_kubeconfig }} \
+      get nodes --no-headers \
+    | awk '$2 != "Ready" {print $1}'
+  register: _k8s_not_ready
+  delegate_to: "{{ k8s_restart_kubectl_host }}"
+  changed_when: false
+  run_once: true
+  failed_when: _k8s_not_ready.stdout | trim | length > 0
+
+- name: Preflight — check no node is already cordoned
+  ansible.builtin.command: >
+    kubectl --kubeconfig {{ k8s_restart_kubeconfig }}
+    get nodes -o jsonpath='{.items[?(@.spec.unschedulable==true)].metadata.name}'
+  register: _k8s_cordoned
+  delegate_to: "{{ k8s_restart_kubectl_host }}"
+  changed_when: false
+  run_once: true
+  failed_when: _k8s_cordoned.stdout | length > 0
+
+- name: Preflight — Longhorn volume health check
+  ansible.builtin.include_tasks: longhorn_wait_healthy.yml
+  when: k8s_restart_longhorn_enabled | bool
+  run_once: true
